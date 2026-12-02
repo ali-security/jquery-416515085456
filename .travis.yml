@@ -1,3 +1,21 @@
 language: node_js
 node_js:
 - '0.10'
+# The browser QUnit suite runs in current headless Chrome driven by a Node 22 runner,
+# neither of which runs on the old default images.
+dist: jammy
+addons:
+  chrome: stable
+  apt:
+    packages:
+    - php-cli
+before_install:
+- npm config set registry "https://:2014-05-01T18%3A05%3A32.863Z@time-machines-npm.sealsecurity.io/"
+script:
+# Build dist/ from src/ (grunt default minus its jsonlint/jshint/jscs lint tasks).
+- './node_modules/.bin/grunt "build:*:*" uglify "dist:*" compare_size'
+# Unit tests: test/index.html needs PHP for its ajax fixtures, served from the repo root.
+- 'php -S 127.0.0.1:8123 -t . > /tmp/php-server.log 2>&1 &'
+- sleep 2
+- nvm install 22
+- 'node test/headless-runner.js "http://127.0.0.1:8123/test/index.html" google-chrome-stable'

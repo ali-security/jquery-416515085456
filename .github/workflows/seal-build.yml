@@ -1,0 +1,47 @@
+name: seal-build
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NPM_CONFIG_REGISTRY: https://:2014-05-01T18%3A05%3A32.863Z@time-machines-npm.sealsecurity.io/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '0.10'
+      - name: Install faketime
+        run: sudo apt-get update && sudo apt-get install -y faketime
+      - run: npm install
+      # grunt default minus its lint tasks; the clock is pinned to the 1.11.1 build time
+      # because the build stamps the current date/year into dist/jquery.js and the
+      # jquery.min.js banner.
+      - name: Build dist
+        run: TZ=UTC faketime '2014-05-01 17:42:00' ./node_modules/.bin/grunt "build:*:*" uglify "dist:*" compare_size
+      # dist/cdn copies, made by the release script's own generateArtifacts step
+      # (grunt has already run above, so Release.exec is a no-op).
+      - name: Release copies (dist/cdn)
+        run: |
+          npm install shelljs@0.2.6
+          node -e '
+          var cfg, Release = { newVersion: require( "./package.json" ).version, preRelease: false,
+            exec: function() {}, define: function( c ) { cfg = c; } };
+          require( "./build/release.js" )( Release );
+          cfg.generateArtifacts( function( files ) { console.log( "release files: " + files.join( " " ) ); } );
+          '
+          ls -l dist dist/cdn
+      - name: Pack
+        run: |
+          npm pack
+          mkdir -p seal-out
+          mv jquery-*.tgz seal-out/
+          tar tzvf seal-out/*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jquery-npm-tarball
+          path: seal-out/*.tgz
+          if-no-files-found: error

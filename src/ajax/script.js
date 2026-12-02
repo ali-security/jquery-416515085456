@@ -3,6 +3,51 @@ define([
 	"../ajax"
 ], function( jQuery ) {
 
+// Anchor tag for parsing the document origin
+var originAnchor = document.createElement("a");
+
+// #8138, IE may throw an exception when accessing
+// a field from window.location if document.domain has been set
+try {
+	originAnchor.href = location.href;
+} catch( e ) {
+	originAnchor.href = "";
+}
+
+// Support: IE8-11+
+// Anchor's host property isn't correctly set when its href is relative
+originAnchor.href = originAnchor.href;
+
+// Tell whether the browser sends a request for url to another origin.
+// The crossDomain detection misses urls the browser normalizes before resolving
+// them, e.g. "/\\example.com", " http://example.com" or "http://example.com\\@host"
+function isCrossOrigin( url ) {
+	var urlAnchor = document.createElement("a");
+
+	// Support: IE8-11+
+	// IE throws exception if url is malformed, e.g. http://example.com:80x/
+	try {
+		urlAnchor.href = url;
+
+		// Support: IE8-11+
+		// Anchor's host property isn't correctly set when url is relative
+		urlAnchor.href = urlAnchor.href;
+		return originAnchor.protocol + "//" + originAnchor.host !==
+			urlAnchor.protocol + "//" + urlAnchor.host;
+	} catch( e ) {
+
+		// If there is an error parsing the url, assume it is cross-origin
+		return true;
+	}
+}
+
+// Prevent auto-execution of scripts when no explicit dataType was provided (See gh-2432)
+jQuery.ajaxPrefilter(function( s ) {
+	if ( s.crossDomain || isCrossOrigin( s.url ) ) {
+		s.contents.script = false;
+	}
+});
+
 // Install script dataType
 jQuery.ajaxSetup({
 	accepts: {

@@ -28,6 +28,31 @@ module( "ajax", {
 		};
 	}
 
+	// Answer requests carrying a mockScript option with that script served as
+	// text/javascript, without touching the network (the transport is added once)
+	var mockScriptTransportAdded = false;
+	function addMockScriptTransport() {
+		if ( mockScriptTransportAdded ) {
+			return;
+		}
+		mockScriptTransportAdded = true;
+		jQuery.ajaxTransport( "+*", function( s ) {
+			var timer;
+			if ( s.mockScript ) {
+				return {
+					send: function( _, complete ) {
+						timer = setTimeout(function() {
+							complete( 200, "success", { text: s.mockScript }, "Content-Type: text/javascript\r\n" );
+						});
+					},
+					abort: function() {
+						clearTimeout( timer );
+					}
+				};
+			}
+		});
+	}
+
 //----------- jQuery.ajax()
 
 	ajaxTest( "jQuery.ajax() - success callbacks", 8, {
@@ -58,6 +83,105 @@ module( "ajax", {
 		complete: function() {
 			ok( true, "complete" );
 		}
+	});
+
+	ajaxTest( "jQuery.ajax() - execute js for crossOrigin when dataType option is provided", 3, {
+		create: function( options ) {
+			options.crossDomain = true;
+			options.dataType = "script";
+			return jQuery.ajax( url("data/script.php?header=ecma"), options );
+		},
+		success: function() {
+			ok( true, "success" );
+		},
+		complete: function() {
+			ok( true, "complete" );
+		}
+	});
+
+	ajaxTest( "jQuery.ajax() - do not execute js (crossOrigin)", 6, function() {
+		function request( query ) {
+			return {
+				create: function( options ) {
+					options.crossDomain = true;
+					return jQuery.ajax( url("data/script.php" + query), options );
+				},
+				success: function() {
+					ok( true, "success" );
+				},
+				fail: function() {
+					if ( jQuery.support.cors === false ) {
+						ok( true, "fail" );
+					}
+				},
+				complete: function() {
+					ok( true, "complete" );
+				}
+			};
+		}
+
+		return [
+			request( "" ),
+			request( "?header=ecma" ),
+			request( "?header=script" )
+		];
+	});
+
+	ajaxTest( "jQuery.ajax() - do not execute js from urls resolved to another origin", 14, function() {
+		var script = "ok( false, 'script from another origin executed' );";
+
+		function request( href, title ) {
+			return {
+				url: href,
+				mockScript: script,
+				success: function( data ) {
+					strictEqual( data, script, "script returned as text: " + title );
+				},
+				complete: function() {
+					ok( true, "complete: " + title );
+				}
+			};
+		}
+
+		return {
+			setup: addMockScriptTransport,
+			requests: [
+				request( "http://evil.example/xss.js", "absolute url" ),
+				request( "//evil.example/xss.js", "protocol-relative url" ),
+				request( "/\\evil.example/xss.js", "backslash after slash" ),
+				request( "\\\\evil.example/xss.js", "double backslash" ),
+				request( " http://evil.example/xss.js", "leading whitespace" ),
+				request( "/\t/evil.example/xss.js", "tab between slashes" ),
+				request( "http://evil.example\\@" + document.location.host + "/xss.js", "backslash before userinfo" )
+			]
+		};
+	});
+
+	ajaxTest( "jQuery.ajax() - execute js by content-type for urls resolved to the same origin", 9, function() {
+		var loc = document.location,
+			script = "ok( true, 'same-origin script executed' );";
+
+		function request( href, title ) {
+			return {
+				url: href,
+				mockScript: script,
+				success: function( data ) {
+					strictEqual( data, script, "script returned as text: " + title );
+				},
+				complete: function() {
+					ok( true, "complete: " + title );
+				}
+			};
+		}
+
+		return {
+			setup: addMockScriptTransport,
+			requests: [
+				request( "data/xss.js", "relative url" ),
+				request( "/xss.js", "root-relative url" ),
+				request( loc.protocol + "//" + loc.host + "/xss.js", "absolute url" )
+			]
+		};
 	});
 
 	ajaxTest( "jQuery.ajax() - success callbacks (late binding)", 8, {

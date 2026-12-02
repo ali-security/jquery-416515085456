@@ -1615,7 +1615,7 @@ function testHtml( valueObj ) {
 		div = jQuery("<div></div>"),
 		fixture = jQuery("#qunit-fixture");
 
-	div.html( valueObj("<div id='parent_1'><div id='child_1'/></div><div id='parent_2'/>") );
+	div.html( valueObj("<div id='parent_1'><div id='child_1'></div></div><div id='parent_2'></div>") );
 	equal( div.children().length, 2, "Found children" );
 	equal( div.children().children().length, 1, "Found grandchild" );
 
@@ -2231,7 +2231,7 @@ test( "Guard against exceptions when clearing safeChildNodes", function() {
 	var div;
 
 	try {
-		div = jQuery("<div/><hr/><code/><b/>");
+		div = jQuery("<div></div><hr/><code></code><b></b>");
 	} catch(e) {}
 
 	ok( div && div.jquery, "Created nodes safely, guarded against exceptions on safeChildNodes[ -1 ]" );
@@ -2348,7 +2348,7 @@ test( "script evaluation (#11795)", function() {
 
 	if ( jQuery.ajax ) {
 		Globals.register("testBar");
-		jQuery("#qunit-fixture").append( "<script src='" + url("data/testbar.php") + "'/>" );
+		jQuery("#qunit-fixture").append( "<script src='" + url("data/testbar.php") + "'></script>" );
 		strictEqual( window["testBar"], "bar", "Global script evaluation" );
 	} else {
 		ok( true, "No jQuery.ajax" );
@@ -2370,7 +2370,7 @@ test( "jQuery._evalUrl (#12838)", function() {
 		equal( ( input.url || input ).slice( -1 ), expectedArgument, message );
 		expectedArgument++;
 	};
-	jQuery("#qunit-fixture").append("<script src='1'/><script src='2'/>");
+	jQuery("#qunit-fixture").append("<script src='1'></script><script src='2'></script>");
 	equal( expectedArgument, 3, "synchronous execution" );
 
 	message = "custom implementation";
@@ -2379,7 +2379,7 @@ test( "jQuery._evalUrl (#12838)", function() {
 	jQuery.ajax = function( options ) {
 		strictEqual( options, {}, "Unexpected call to jQuery.ajax" );
 	};
-	jQuery("#qunit-fixture").append("<script src='3'/><script src='4'/>");
+	jQuery("#qunit-fixture").append("<script src='3'></script><script src='4'></script>");
 
 	jQuery.ajax = ajax;
 	jQuery._evalUrl = evalUrl;
@@ -2422,10 +2422,73 @@ test( "insertAfter, insertBefore, etc do not work when destination is original e
 test( "Index for function argument should be received (#13094)", 2, function() {
 	var i = 0;
 
-	jQuery("<div/><div/>").before(function( index ) {
+	jQuery("<div></div><div></div>").before(function( index ) {
 		equal( index, i++, "Index should be correct" );
 	});
 
+});
+
+asyncTest( "Sanitized HTML doesn't get unsanitized (CVE-2020-11022)", 72, function() {
+	var counter = 0,
+		labels = [],
+		executed = {},
+		container = jQuery("<div></div>").appendTo("#qunit-fixture"),
+
+		// Each input is inert as written; it only turns into a live <img onerror>
+		// when self-closing tags get expanded to "<tag></tag>".
+		// Thanks to Masato Kinugawa from Cure53 for providing these test cases.
+		inputs = [
+			"<img alt=\"<x\" title=\"/><img src=url404 onerror=xss11022({n})>\">",
+			"<img alt=\"\n<x\" title=\"/>\n<img src=url404 onerror=xss11022({n})>\">",
+			"<style><style/><img src=url404 onerror=xss11022({n})>",
+			"<xmp><xmp/><img src=url404 onerror=xss11022({n})>",
+			"<title><title /><img src=url404 onerror=xss11022({n})>",
+			"<iframe><iframe/><img src=url404 onerror=xss11022({n})>",
+			"<noframes><noframes/><img src=url404 onerror=xss11022({n})>",
+			"<noscript><noscript/><img src=url404 onerror=xss11022({n})>",
+			"<foo\" alt=\"\" title=\"/><img src=url404 onerror=xss11022({n})>\">",
+			"<img alt=\"<x\" title=\"\" src=\"/><img src=url404 onerror=xss11022({n})>\">",
+			"<noscript/><img src=url404 onerror=xss11022({n})>",
+			"<noembed><noembed/><img src=url404 onerror=xss11022({n})>"
+		],
+		methods = {
+			"html": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).html( html );
+			},
+			"append": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).append( html );
+			},
+			"jQuery": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).append( jQuery( html ) );
+			}
+		};
+
+	Globals.register("xss11022");
+	window.xss11022 = function( n ) {
+		executed[ n ] = true;
+	};
+
+	jQuery.each( methods, function( method, insert ) {
+		jQuery.each( inputs, function( index, input ) {
+			var html = input.replace( "{n}", counter ),
+				label = method + "( " + html + " )";
+
+			labels[ counter++ ] = label;
+
+			strictEqual( insert( html ).find("[onerror]").length, 0,
+				"No event handler attribute was created by " + label );
+		});
+	});
+
+	setTimeout(function() {
+		var n;
+
+		for ( n = 0; n < counter; n++ ) {
+			ok( !executed[ n ], "Insecure code wasn't executed by " + labels[ n ] );
+		}
+
+		start();
+	}, 1000 );
 });
 
 test( "Make sure jQuery.fn.remove can work on elements in documentFragment", 1, function() {

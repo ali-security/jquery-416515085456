@@ -2491,6 +2491,104 @@ asyncTest( "Sanitized HTML doesn't get unsanitized (CVE-2020-11022)", 72, functi
 	}, 1000 );
 });
 
+asyncTest( "Sanitized HTML with <option> doesn't get unsanitized (CVE-2020-11023)", 85, function() {
+	var keepsOption,
+		counter = 0,
+		labels = [],
+		executed = {},
+		div = document.createElement("div"),
+		container = jQuery("<div></div>").appendTo("#qunit-fixture"),
+
+		// Each input is inert when parsed outside of a <select> (the way a sanitizer
+		// parses it). Parsers that ignore those start tags inside a <select> let
+		// "</select>" escape the raw text element once the input is wrapped in one,
+		// turning the <img> into a live element with an onerror handler.
+		inputs = [
+			"<option><style></option></select><img src=url404 onerror=xss11023({n})></style>",
+			"<optgroup><style></optgroup></select><img src=url404 onerror=xss11023({n})></style>",
+			"<option><xmp></option></select><img src=url404 onerror=xss11023({n})></xmp>",
+			"<option><title></option></select><img src=url404 onerror=xss11023({n})></title>",
+			"<OPTION><noframes></OPTION></select><img src=url404 onerror=xss11023({n})></noframes>"
+		],
+
+		// A stray "</select>" must not be able to break out of a wrapper either:
+		// the markup has to be parsed exactly as the sanitizer saw it.
+		probes = [
+			"<option>a</option></select><b>x</b>",
+			"<optgroup label='g'></optgroup></select><b>x</b>"
+		],
+		methods = {
+			"html": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).html( html );
+			},
+			"append": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).append( html );
+			},
+			"prepend": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).prepend( html );
+			},
+			"jQuery": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).append( jQuery( html ) );
+			},
+			"parseHTML": function( html ) {
+				return jQuery("<div></div>").appendTo( container ).append( jQuery.parseHTML( html ) );
+			}
+		};
+
+	function sanitizerView( html ) {
+		var view = document.createElement("div");
+		view.innerHTML = html;
+		return view.innerHTML;
+	}
+
+	function checkContext( target, html, label ) {
+		if ( keepsOption ) {
+			equal( target.html(), sanitizerView( html ),
+				"Parsed outside of a <select> by " + label );
+		} else {
+			ok( true, "IE<=9 still needs the <select> wrapper; skipping " + label );
+		}
+	}
+
+	// Only IE<=9 drops an <option> parsed outside of a <select>
+	div.innerHTML = "<option></option>";
+	keepsOption = !!div.lastChild;
+
+	Globals.register("xss11023");
+	window.xss11023 = function( n ) {
+		executed[ n ] = true;
+	};
+
+	jQuery.each( methods, function( method, insert ) {
+		jQuery.each( inputs, function( index, input ) {
+			var target,
+				html = input.replace( "{n}", counter ),
+				label = method + "( " + html + " )";
+
+			labels[ counter++ ] = label;
+
+			target = insert( html );
+			strictEqual( target.find("[onerror]").length, 0,
+				"No event handler attribute was created by " + label );
+			checkContext( target, html, label );
+		});
+
+		jQuery.each( probes, function( index, html ) {
+			checkContext( insert( html ), html, method + "( " + html + " )" );
+		});
+	});
+
+	setTimeout(function() {
+		var n;
+
+		for ( n = 0; n < counter; n++ ) {
+			ok( !executed[ n ], "Insecure code wasn't executed by " + labels[ n ] );
+		}
+
+		start();
+	}, 1000 );
+});
+
 test( "Make sure jQuery.fn.remove can work on elements in documentFragment", 1, function() {
 	var fragment = document.createDocumentFragment(),
 		div = fragment.appendChild( document.createElement("div") );
